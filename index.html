@@ -50,7 +50,7 @@
     .brand {
       display: flex;
       align-items: center;
-      gap: 10px;
+      gap: 8px;
     }
     .brand h1 {
       margin: 0;
@@ -58,6 +58,15 @@
       font-weight: 700;
       letter-spacing: 0.2px;
     }
+    .sync-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--warn);
+      display: inline-block;
+    }
+    .sync-dot.live { background: var(--long); box-shadow: 0 0 8px rgba(34, 197, 94, 0.7); }
+    .sync-dot.err { background: var(--short); }
     .pills {
       display: flex;
       align-items: center;
@@ -106,6 +115,7 @@
       transition: background 0.15s, border-color 0.15s;
     }
     button:hover { background: var(--surface-2); }
+    button:disabled { opacity: 0.45; cursor: not-allowed; }
     button.active {
       background: rgba(56, 189, 248, 0.16);
       border-color: rgba(56, 189, 248, 0.5);
@@ -204,15 +214,16 @@
       gap: 12px;
       padding: 6px 0;
     }
-    input[type="number"], select {
+    input[type="number"], input[type="password"], select {
       background: var(--bg);
       color: var(--text);
       border: 1px solid var(--border);
       border-radius: 8px;
       padding: 7px 10px;
       font-size: 13px;
-      width: 120px;
+      width: 180px;
     }
+    input[type="number"] { width: 120px; }
     nav.bottom {
       position: fixed;
       bottom: 0;
@@ -295,6 +306,7 @@
   <div class="app">
     <header>
       <div class="brand">
+        <span class="sync-dot" id="syncDot" title="Sync status"></span>
         <h1>AK's Traderoom</h1>
       </div>
       <div class="pills" id="headerPills"></div>
@@ -335,15 +347,18 @@
   <div class="toast" id="toast"></div>
 
   <script>
-    const STORAGE_KEY = "aks_traderoom_v1";
+    const STORAGE_KEY = "aks_traderoom_v2";
     const TIMEFRAMES = ["15m", "1h", "4h", "1d"];
+    const BINANCE_INTERVALS = { "15m": "15m", "1h": "1h", "4h": "4h", "1d": "1d" };
     const DEFAULT_SETTINGS = {
       accountBalance: 10000,
       riskPct: 1.0,
       rrTarget: 1.8,
       showClosedInEligible: false,
       activeTab: "feed",
-      timeframe: "1h"
+      timeframe: "1h",
+      pollSeconds: 30,
+      twelveDataKey: ""
     };
 
     const PRIORITY_CATALOG = [
@@ -354,10 +369,10 @@
     ];
 
     const TIMEFRAME_PROFILES = {
-      "15m": { atrMult: 0.0045, minRiskPct: 0.0035, bars: 64 },
-      "1h":  { atrMult: 0.0085, minRiskPct: 0.0070, bars: 64 },
-      "4h":  { atrMult: 0.0160, minRiskPct: 0.0135, bars: 64 },
-      "1d":  { atrMult: 0.0280, minRiskPct: 0.0240, bars: 64 }
+      "15m": { atrMult: 0.0045, minRiskPct: 0.0035 },
+      "1h":  { atrMult: 0.0085, minRiskPct: 0.0070 },
+      "4h":  { atrMult: 0.0160, minRiskPct: 0.0135 },
+      "1d":  { atrMult: 0.0280, minRiskPct: 0.0240 }
     };
 
     function isGoldMarketOpen(now = new Date()) {
@@ -395,12 +410,17 @@
     function loadState() {
       try {
         const raw = JSON.parse(localStorage.getItem(STORAGE_KEY) || "null");
-        if (raw && raw.settings && raw.markets) return raw;
+        if (raw && raw.settings && raw.markets) {
+          raw.settings = { ...DEFAULT_SETTINGS, ...raw.settings };
+          return raw;
+        }
       } catch (_) {}
       const btcCandles = makeSeedCandles(94200, 64, 0.006, 101);
       const xauCandles = makeSeedCandles(3636.10, 64, 0.004, 202);
       return {
         settings: { ...DEFAULT_SETTINGS },
+        lastSyncAt: null,
+        syncStatus: "idle",
         markets: {
           BTC: {
             id: "BTC",
@@ -409,7 +429,8 @@
             prevDailyClose: 93850.0,
             price: btcCandles[btcCandles.length - 1].close,
             candles: btcCandles,
-            forceOpen: true
+            forceOpen: true,
+            source: "SEED"
           },
           XAU: {
             id: "XAU",
@@ -418,7 +439,8 @@
             prevDailyClose: 3636.10,
             price: 3636.10,
             candles: xauCandles,
-            forceOpen: null
+            forceOpen: null,
+            source: "CLOSED_CACHE"
           }
         }
       };
@@ -427,7 +449,9 @@
     let state = loadState();
     let eligibleFilter = "ALL";
     let chartRegistry = new Map();
-    let inspectorContext = null;
+    let btcSocket = null;
+    let pollTimer = null;
+    let isSyncing = false;
 
     function saveState() {
       try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch (_) {}
@@ -438,7 +462,16 @@
       el.textContent = msg;
       el.classList.add("show");
       clearTimeout(showToast._t);
-      showToast._t = setTimeout(() => el.classList.remove("show"), 1600);
+      showToast._t = setTimeout(() => el.classList.remove("show"), 1800);
+    }
+
+    function setSyncIndicator(status) {
+      state.syncStatus = status;
+      const dot = document.getElementById("syncDot");
+      if (!dot) return;
+      dot.className = "sync-dot";
+      if (status === "live") dot.classList.add("live");
+      else if (status === "error") dot.classList.add("err");
     }
 
     function isMarketOpenForAsset(asset) {
@@ -457,6 +490,135 @@
         minimumFractionDigits: decimals,
         maximumFractionDigits: decimals
       });
+    }
+
+    async function fetchBinanceBTC(tf) {
+      const interval = BINANCE_INTERVALS[tf] || "1h";
+      const [klinesRes, dailyRes] = await Promise.all([
+        fetch(`https://data-api.binance.vision/api/v3/klines?symbol=BTCUSDT&interval=${interval}&limit=64`, { cache: "no-store" }),
+        fetch(`https://data-api.binance.vision/api/v3/klines?symbol=BTCUSDT&interval=1d&limit=2`, { cache: "no-store" })
+      ]);
+      if (!klinesRes.ok || !dailyRes.ok) throw new Error("Binance HTTP error");
+      const klines = await klinesRes.json();
+      const daily = await dailyRes.json();
+      if (!Array.isArray(klines) || !klines.length) throw new Error("Empty klines");
+
+      const candles = klines.map((k) => ({
+        open: Number(k[1]),
+        high: Number(k[2]),
+        low: Number(k[3]),
+        close: Number(k[4])
+      }));
+      const btc = state.markets.BTC;
+      btc.candles = candles;
+      btc.price = candles[candles.length - 1].close;
+      if (Array.isArray(daily) && daily.length >= 2) {
+        btc.prevDailyClose = Number(daily[0][4]);
+      }
+      btc.source = "BINANCE_LIVE";
+    }
+
+    async function fetchTwelveDataXAU(apiKey) {
+      if (!apiKey) return false;
+      const url = `https://api.twelvedata.com/time_series?symbol=XAU/USD&interval=1h&outputsize=64&apikey=${encodeURIComponent(apiKey)}`;
+      const res = await fetch(url, { cache: "no-store" });
+      if (!res.ok) throw new Error("Twelve Data HTTP error");
+      const data = await res.json();
+      if (data.status === "error" || !Array.isArray(data.values) || !data.values.length) {
+        throw new Error(data.message || "Twelve Data error");
+      }
+      const rows = data.values.slice().reverse();
+      const candles = rows.map((v) => ({
+        open: Number(v.open),
+        high: Number(v.high),
+        low: Number(v.low),
+        close: Number(v.close)
+      }));
+      const xau = state.markets.XAU;
+      xau.candles = candles;
+      xau.price = candles[candles.length - 1].close;
+      if (candles.length >= 24) {
+        xau.prevDailyClose = candles[candles.length - 24].close;
+      }
+      xau.source = "TWELVEDATA";
+      return true;
+    }
+
+    async function syncLiveData(notify = false) {
+      if (isSyncing) return;
+      isSyncing = true;
+      let anyLive = false;
+      try {
+        await fetchBinanceBTC(state.settings.timeframe);
+        anyLive = true;
+        if (state.settings.twelveDataKey && isMarketOpenForAsset(state.markets.XAU)) {
+          try {
+            await fetchTwelveDataXAU(state.settings.twelveDataKey);
+          } catch (_) {}
+        }
+        state.lastSyncAt = new Date().toISOString();
+        setSyncIndicator(anyLive ? "live" : "idle");
+        saveState();
+        render();
+        if (notify) showToast("Live sync complete");
+      } catch (_) {
+        setSyncIndicator("error");
+        if (notify) showToast("Live fetch failed — showing cached data");
+      } finally {
+        isSyncing = false;
+      }
+    }
+
+    function connectBTCStream() {
+      if (btcSocket) {
+        try { btcSocket.close(); } catch (_) {}
+        btcSocket = null;
+      }
+      const interval = BINANCE_INTERVALS[state.settings.timeframe] || "1h";
+      try {
+        btcSocket = new WebSocket(`wss://data-stream.binance.vision/ws/btcusdt@kline_${interval}`);
+        btcSocket.onmessage = (evt) => {
+          try {
+            const msg = JSON.parse(evt.data);
+            const k = msg.k;
+            if (!k) return;
+            const btc = state.markets.BTC;
+            const bar = {
+              open: Number(k.o),
+              high: Number(k.h),
+              low: Number(k.l),
+              close: Number(k.c)
+            };
+            btc.price = bar.close;
+            if (btc.candles.length) {
+              if (k.x) {
+                btc.candles.push(bar);
+                if (btc.candles.length > 120) btc.candles.shift();
+              } else {
+                btc.candles[btc.candles.length - 1] = bar;
+              }
+            }
+            btc.source = "BINANCE_WS";
+            state.lastSyncAt = new Date().toISOString();
+            setSyncIndicator("live");
+            renderHeader();
+            chartRegistry.forEach((entry, canvas) => {
+              if (entry.asset.id === "BTC") {
+                drawCanvasChart(canvas, entry.asset.candles, entry.levels);
+              }
+            });
+          } catch (_) {}
+        };
+        btcSocket.onerror = () => setSyncIndicator("error");
+      } catch (_) {}
+    }
+
+    function restartPolling() {
+      if (pollTimer) clearInterval(pollTimer);
+      const sec = Math.max(15, Math.min(300, Number(state.settings.pollSeconds) || 30));
+      pollTimer = setInterval(() => {
+        if (!document.hidden) syncLiveData(false);
+      }, sec * 1000);
     }
 
     function computeCandleStructure(candles, tf) {
@@ -519,7 +681,6 @@
             tp2,
             tp1R,
             tp2R,
-            riskDist,
             riskAmount,
             fitScore
           });
@@ -609,7 +770,6 @@
       }
 
       if (hoverIdx !== null && slice[hoverIdx]) {
-        const c = slice[hoverIdx];
         const x = hoverIdx * step + step * 0.5;
         ctx.save();
         ctx.strokeStyle = "rgba(255,255,255,0.22)";
@@ -636,9 +796,8 @@
     }
 
     function openInspector(asset, levels) {
-      inspectorContext = { asset, levels };
       document.getElementById("inspectorTitle").textContent = `${asset.symbol} · ${state.settings.timeframe}`;
-      document.getElementById("inspectorSub").textContent = isMarketOpenForAsset(asset) ? "Live Session" : "Market Closed";
+      document.getElementById("inspectorSub").textContent = isMarketOpenForAsset(asset) ? `Live Session · ${asset.source}` : "Market Closed";
       const modal = document.getElementById("inspectorModal");
       modal.classList.add("open");
       modal.setAttribute("aria-hidden", "false");
@@ -659,12 +818,16 @@
 
     function renderHeader() {
       const pills = document.getElementById("headerPills");
-      pills.innerHTML = Object.values(state.markets).map((a) => {
+      const syncLabel = state.lastSyncAt
+        ? new Date(state.lastSyncAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" })
+        : "OFFLINE";
+      const marketPills = Object.values(state.markets).map((a) => {
         const pct = pctFromPrevClose(a);
         const sign = pct >= 0 ? "+" : "";
         const cls = pct >= 0 ? "pos" : "neg";
         return `<span class="pill">${a.id} <span class="${cls}">${sign}${pct.toFixed(2)}%</span></span>`;
       }).join("");
+      pills.innerHTML = `${marketPills}<span class="pill muted">${syncLabel}</span>`;
     }
 
     function renderTimeframes() {
@@ -677,6 +840,8 @@
           state.settings.timeframe = btn.dataset.tf;
           saveState();
           render();
+          connectBTCStream();
+          syncLiveData(false);
         };
       });
     }
@@ -692,7 +857,7 @@
             <div class="card-top">
               <div>
                 <div class="symbol">${asset.symbol}</div>
-                <div class="sub">${state.settings.timeframe}</div>
+                <div class="sub">${state.settings.timeframe} · ${asset.source || "LOCAL"}</div>
               </div>
               <div class="price-block">
                 <div class="price">${fmtPrice(asset.price, asset.decimals)}</div>
@@ -722,7 +887,6 @@
         if (eligibleFilter !== "ALL" && s.priority !== eligibleFilter) return false;
         return true;
       });
-
       const closedCount = all.filter((s) => !s.isOpen).length;
 
       let html = `
@@ -834,6 +998,14 @@
             <input id="rrInput" type="number" min="1.5" max="2.5" step="0.1" value="${s.rrTarget}" />
           </div>
           <div class="field">
+            <label for="pollInput">Auto-Sync Interval (sec)</label>
+            <input id="pollInput" type="number" min="15" max="300" step="5" value="${s.pollSeconds}" />
+          </div>
+          <div class="field">
+            <label for="tdKeyInput">Twelve Data Key (XAU/USD)</label>
+            <input id="tdKeyInput" type="password" placeholder="Optional" value="${s.twelveDataKey || ""}" />
+          </div>
+          <div class="field">
             <label for="xauGateSelect">XAU/USD Session Gate</label>
             <select id="xauGateSelect">
               <option value="auto" ${state.markets.XAU.forceOpen === null ? "selected" : ""}>Auto (Weekend Closed)</option>
@@ -852,11 +1024,15 @@
         s.accountBalance = Math.max(100, Number(document.getElementById("balInput").value) || 10000);
         s.riskPct = Math.min(5, Math.max(0.1, Number(document.getElementById("riskInput").value) || 1));
         s.rrTarget = Math.min(2.5, Math.max(1.5, Number(document.getElementById("rrInput").value) || 1.8));
+        s.pollSeconds = Math.min(300, Math.max(15, Number(document.getElementById("pollInput").value) || 30));
+        s.twelveDataKey = document.getElementById("tdKeyInput").value.trim();
         const gateVal = document.getElementById("xauGateSelect").value;
         state.markets.XAU.forceOpen = gateVal === "auto" ? null : gateVal === "open";
         saveState();
+        restartPolling();
         showToast("Settings saved");
         render();
+        syncLiveData(false);
       };
 
       document.getElementById("resetDataBtn").onclick = () => {
@@ -864,6 +1040,7 @@
         state = loadState();
         showToast("Cache reset");
         render();
+        syncLiveData(false);
       };
     }
 
@@ -888,31 +1065,20 @@
       };
     });
 
-    document.getElementById("refreshBtn").onclick = () => {
-      Object.values(state.markets).forEach((asset) => {
-        if (!isMarketOpenForAsset(asset)) return;
-        const last = asset.candles[asset.candles.length - 1];
-        const delta = (Math.random() - 0.48) * last.close * 0.0025;
-        const close = Math.max(1, last.close + delta);
-        asset.candles.push({
-          open: last.close,
-          high: Math.max(last.close, close) * 1.001,
-          low: Math.min(last.close, close) * 0.999,
-          close
-        });
-        if (asset.candles.length > 120) asset.candles.shift();
-        asset.price = close;
-      });
-      saveState();
-      showToast("Synced");
-      render();
-    };
+    document.getElementById("refreshBtn").onclick = () => syncLiveData(true);
 
     document.getElementById("closeInspector").onclick = () => {
       const modal = document.getElementById("inspectorModal");
       modal.classList.remove("open");
       modal.setAttribute("aria-hidden", "true");
     };
+
+    document.addEventListener("visibilitychange", () => {
+      if (!document.hidden) {
+        syncLiveData(false);
+        connectBTCStream();
+      }
+    });
 
     window.addEventListener("resize", () => {
       chartRegistry.forEach((entry, canvas) => {
@@ -921,6 +1087,9 @@
     });
 
     render();
+    connectBTCStream();
+    restartPolling();
+    syncLiveData(false);
   </script>
 </body>
 </html>
