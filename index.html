@@ -1,0 +1,926 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>AK's Traderoom</title>
+  <style>
+    :root {
+      --bg: #0b0e14;
+      --surface: #121722;
+      --surface-2: #182030;
+      --border: rgba(255, 255, 255, 0.08);
+      --text: #eef2f7;
+      --muted: #8b95a7;
+      --accent: #38bdf8;
+      --long: #22c55e;
+      --short: #ef4444;
+      --warn: #f59e0b;
+      --radius: 14px;
+    }
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      background: var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+      min-height: 100vh;
+      overflow-x: hidden;
+    }
+    .app {
+      max-width: 720px;
+      margin: 0 auto;
+      padding-bottom: 84px;
+    }
+    header {
+      position: sticky;
+      top: 0;
+      z-index: 20;
+      backdrop-filter: blur(14px);
+      background: rgba(11, 14, 20, 0.88);
+      border-bottom: 1px solid var(--border);
+      padding: 12px 16px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .brand h1 {
+      margin: 0;
+      font-size: 16px;
+      font-weight: 700;
+      letter-spacing: 0.2px;
+    }
+    .pills {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 5px 10px;
+      border-radius: 999px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      font-size: 12px;
+      font-weight: 600;
+      white-space: nowrap;
+    }
+    .pos { color: var(--long); }
+    .neg { color: var(--short); }
+    .muted { color: var(--muted); }
+    .tf-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 10px 16px 0;
+    }
+    .tf-group {
+      display: flex;
+      gap: 6px;
+      overflow-x: auto;
+      scrollbar-width: none;
+    }
+    .tf-group::-webkit-scrollbar { display: none; }
+    button {
+      font: inherit;
+      color: var(--text);
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 7px 12px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background 0.15s, border-color 0.15s;
+    }
+    button:hover { background: var(--surface-2); }
+    button.active {
+      background: rgba(56, 189, 248, 0.16);
+      border-color: rgba(56, 189, 248, 0.5);
+      color: #bae6fd;
+    }
+    main { padding: 14px 16px; display: flex; flex-direction: column; gap: 12px; }
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .card-top {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 10px;
+    }
+    .symbol { font-size: 15px; font-weight: 700; }
+    .sub { font-size: 12px; color: var(--muted); margin-top: 2px; }
+    .price-block { text-align: right; }
+    .price { font-size: 16px; font-weight: 700; font-variant-numeric: tabular-nums; }
+    .badge {
+      display: inline-block;
+      padding: 3px 8px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.2px;
+    }
+    .badge-open { background: rgba(34, 197, 94, 0.14); color: var(--long); }
+    .badge-closed { background: rgba(245, 158, 11, 0.14); color: var(--warn); }
+    .badge-prio { background: rgba(56, 189, 248, 0.14); color: var(--accent); }
+    .chart-wrap {
+      position: relative;
+      width: 100%;
+      height: 156px;
+      border-radius: 10px;
+      overflow: hidden;
+      background: #0d121b;
+      cursor: crosshair;
+    }
+    canvas { display: block; width: 100%; height: 100%; }
+    .closed-box {
+      padding: 14px;
+      border-radius: 10px;
+      background: rgba(245, 158, 11, 0.08);
+      border: 1px dashed rgba(245, 158, 11, 0.35);
+      color: #fde68a;
+      font-size: 12px;
+      line-height: 1.5;
+    }
+    .grid-4 {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 8px;
+    }
+    .metric {
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 8px 10px;
+      font-variant-numeric: tabular-nums;
+    }
+    .metric .k { font-size: 10px; color: var(--muted); text-transform: uppercase; }
+    .metric .v { font-size: 13px; font-weight: 700; margin-top: 2px; }
+    .metric .d { font-size: 10px; color: var(--muted); margin-top: 1px; }
+    .actions {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .filter-row {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+    .notice {
+      padding: 10px 12px;
+      border-radius: 10px;
+      background: rgba(245, 158, 11, 0.1);
+      border: 1px solid rgba(245, 158, 11, 0.3);
+      color: #fde68a;
+      font-size: 12px;
+    }
+    .field {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 6px 0;
+    }
+    input[type="number"], select {
+      background: var(--bg);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 7px 10px;
+      font-size: 13px;
+      width: 120px;
+    }
+    nav.bottom {
+      position: fixed;
+      bottom: 0;
+      left: 0;
+      right: 0;
+      z-index: 30;
+      background: rgba(11, 14, 20, 0.94);
+      backdrop-filter: blur(14px);
+      border-top: 1px solid var(--border);
+      display: flex;
+      justify-content: center;
+    }
+    .nav-inner {
+      width: 100%;
+      max-width: 720px;
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      padding: 6px 10px;
+      gap: 6px;
+    }
+    .nav-btn {
+      border: none;
+      background: transparent;
+      padding: 8px;
+      border-radius: 10px;
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--muted);
+    }
+    .nav-btn.active {
+      background: rgba(56, 189, 248, 0.14);
+      color: var(--accent);
+    }
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      z-index: 50;
+      background: rgba(0, 0, 0, 0.72);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+    }
+    .modal-backdrop.open { display: flex; }
+    .modal {
+      width: 100%;
+      max-width: 640px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .toast {
+      position: fixed;
+      bottom: 78px;
+      left: 50%;
+      transform: translateX(-50%) translateY(16px);
+      opacity: 0;
+      pointer-events: none;
+      z-index: 60;
+      background: #0f172a;
+      color: #e2e8f0;
+      border: 1px solid rgba(56, 189, 248, 0.45);
+      padding: 8px 14px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 600;
+      transition: opacity 0.2s, transform 0.2s;
+    }
+    .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+    @media (max-width: 520px) {
+      .grid-4 { grid-template-columns: repeat(2, 1fr); }
+    }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <header>
+      <div class="brand">
+        <h1>AK's Traderoom</h1>
+      </div>
+      <div class="pills" id="headerPills"></div>
+    </header>
+
+    <div class="tf-bar">
+      <div class="tf-group" id="tfGroup"></div>
+      <button id="refreshBtn" type="button">Sync</button>
+    </div>
+
+    <main id="mainView"></main>
+  </div>
+
+  <nav class="bottom">
+    <div class="nav-inner">
+      <button class="nav-btn active" data-tab="feed" type="button">Feed</button>
+      <button class="nav-btn" data-tab="eligible" type="button">Eligible</button>
+      <button class="nav-btn" data-tab="settings" type="button">Settings</button>
+    </div>
+  </nav>
+
+  <div class="modal-backdrop" id="inspectorModal" aria-hidden="true">
+    <div class="modal">
+      <div class="card-top">
+        <div>
+          <div class="symbol" id="inspectorTitle">Chart Inspector</div>
+          <div class="sub" id="inspectorSub"></div>
+        </div>
+        <button id="closeInspector" type="button">Close</button>
+      </div>
+      <div class="chart-wrap" style="height:260px;">
+        <canvas id="inspectorCanvas"></canvas>
+      </div>
+      <div class="actions" id="inspectorReadout"></div>
+    </div>
+  </div>
+
+  <div class="toast" id="toast"></div>
+
+  <script>
+    const STORAGE_KEY = "aks_traderoom_v1";
+    const TIMEFRAMES = ["15m", "1h", "4h", "1d"];
+    const DEFAULT_SETTINGS = {
+      accountBalance: 10000,
+      riskPct: 1.0,
+      rrTarget: 1.8,
+      showClosedInEligible: false,
+      activeTab: "feed",
+      timeframe: "1h"
+    };
+
+    const PRIORITY_CATALOG = [
+      { id: "P1", name: "Liquidity Sweep Reversal", pattern: "Order Block Sweep", bias: "reversal", tfFit: { "15m": 0.85, "1h": 1.0, "4h": 0.95, "1d": 0.8 } },
+      { id: "P2", name: "Trend Continuation Pullback", pattern: "EMA Coil Breakout", bias: "trend", tfFit: { "15m": 0.9, "1h": 0.95, "4h": 1.0, "1d": 0.95 } },
+      { id: "P3", name: "Range Boundary Rejection", pattern: "Double Wick Rejection", bias: "range", tfFit: { "15m": 0.8, "1h": 0.9, "4h": 0.85, "1d": 0.75 } },
+      { id: "P4", name: "Volatility Compression Break", pattern: "Inside Bar Expansion", bias: "breakout", tfFit: { "15m": 0.95, "1h": 0.85, "4h": 0.8, "1d": 0.7 } }
+    ];
+
+    const TIMEFRAME_PROFILES = {
+      "15m": { atrMult: 0.0045, minRiskPct: 0.0035, bars: 64 },
+      "1h":  { atrMult: 0.0085, minRiskPct: 0.0070, bars: 64 },
+      "4h":  { atrMult: 0.0160, minRiskPct: 0.0135, bars: 64 },
+      "1d":  { atrMult: 0.0280, minRiskPct: 0.0240, bars: 64 }
+    };
+
+    function isGoldMarketOpen(now = new Date()) {
+      const day = now.getUTCDay();
+      const hour = now.getUTCHours();
+      if (day === 6) return false;
+      if (day === 0 && hour < 22) return false;
+      if (day === 5 && hour >= 22) return false;
+      return true;
+    }
+
+    function makeSeedCandles(basePrice, count, stepPct, seed) {
+      const candles = [];
+      let price = basePrice;
+      let s = seed;
+      const rand = () => {
+        s = (s * 1664525 + 1013904223) % 4294967296;
+        return s / 4294967296;
+      };
+      for (let i = 0; i < count; i++) {
+        const dir = (rand() - 0.48) * 2;
+        const move = price * stepPct * (0.4 + rand());
+        const open = price;
+        const close = Math.max(1, open + dir * move);
+        const wickUp = price * stepPct * (0.2 + rand() * 0.8);
+        const wickDn = price * stepPct * (0.2 + rand() * 0.8);
+        const high = Math.max(open, close) + wickUp;
+        const low = Math.min(open, close) - wickDn;
+        candles.push({ open, high, low, close });
+        price = close;
+      }
+      return candles;
+    }
+
+    function loadState() {
+      try {
+        const raw = JSON.parse(localStorage.getItem(STORAGE_KEY) || "null");
+        if (raw && raw.settings && raw.markets) return raw;
+      } catch (_) {}
+      const btcCandles = makeSeedCandles(94200, 64, 0.006, 101);
+      const xauCandles = makeSeedCandles(3636.10, 64, 0.004, 202);
+      return {
+        settings: { ...DEFAULT_SETTINGS },
+        markets: {
+          BTC: {
+            id: "BTC",
+            symbol: "BTC/USD",
+            decimals: 2,
+            prevDailyClose: 93850.0,
+            price: btcCandles[btcCandles.length - 1].close,
+            candles: btcCandles,
+            forceOpen: true
+          },
+          XAU: {
+            id: "XAU",
+            symbol: "XAU/USD",
+            decimals: 2,
+            prevDailyClose: 3636.10,
+            price: 3636.10,
+            candles: xauCandles,
+            forceOpen: null
+          }
+        }
+      };
+    }
+
+    let state = loadState();
+    let eligibleFilter = "ALL";
+    let chartRegistry = new Map();
+    let inspectorContext = null;
+
+    function saveState() {
+      try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch (_) {}
+    }
+
+    function showToast(msg) {
+      const el = document.getElementById("toast");
+      el.textContent = msg;
+      el.classList.add("show");
+      clearTimeout(showToast._t);
+      showToast._t = setTimeout(() => el.classList.remove("show"), 1600);
+    }
+
+    function isMarketOpenForAsset(asset) {
+      if (asset.id === "BTC") return true;
+      if (typeof asset.forceOpen === "boolean") return asset.forceOpen;
+      return isGoldMarketOpen();
+    }
+
+    function pctFromPrevClose(asset) {
+      const prev = asset.prevDailyClose || asset.price;
+      return ((asset.price - prev) / prev) * 100;
+    }
+
+    function fmtPrice(val, decimals = 2) {
+      return Number(val).toLocaleString("en-US", {
+        minimumFractionDigits: decimals,
+        maximumFractionDigits: decimals
+      });
+    }
+
+    function computeCandleStructure(candles, tf) {
+      const profile = TIMEFRAME_PROFILES[tf] || TIMEFRAME_PROFILES["1h"];
+      const slice = candles.slice(-24);
+      let trSum = 0;
+      for (let i = 1; i < slice.length; i++) {
+        const cur = slice[i];
+        const prev = slice[i - 1];
+        const tr = Math.max(cur.high - cur.low, Math.abs(cur.high - prev.close), Math.abs(cur.low - prev.close));
+        trSum += tr;
+      }
+      const atr = slice.length > 1 ? trSum / (slice.length - 1) : slice[0].close * profile.atrMult;
+      const last = candles[candles.length - 1];
+      const floorDist = last.close * profile.minRiskPct;
+      const riskDist = Math.max(atr * 1.15, floorDist);
+      return { atr, riskDist, last };
+    }
+
+    function buildSetups() {
+      const tf = state.settings.timeframe;
+      const rrTarget = Math.min(2.5, Math.max(1.5, Number(state.settings.rrTarget) || 1.8));
+      const setups = [];
+
+      Object.values(state.markets).forEach((asset, idx) => {
+        const open = isMarketOpenForAsset(asset);
+        const { riskDist } = computeCandleStructure(asset.candles, tf);
+        const catalogItem = PRIORITY_CATALOG[(idx + TIMEFRAMES.indexOf(tf)) % PRIORITY_CATALOG.length];
+        const secondaryItem = PRIORITY_CATALOG[(idx + 1) % PRIORITY_CATALOG.length];
+
+        [catalogItem, secondaryItem].forEach((def, dIdx) => {
+          const side = (idx + dIdx) % 2 === 0 ? "LONG" : "SHORT";
+          const dir = side === "LONG" ? 1 : -1;
+          const entry = asset.price;
+          const sl = entry - dir * riskDist;
+          const risk = Math.abs(entry - sl);
+
+          const tp1R = Math.min(2.0, Math.max(1.5, rrTarget * 0.92));
+          const tp2R = Math.min(2.5, Math.max(2.2, rrTarget * 1.32));
+          const tp1 = entry + dir * risk * tp1R;
+          const tp2 = entry + dir * risk * tp2R;
+
+          const riskAmount = (Number(state.settings.accountBalance) || 10000) * ((Number(state.settings.riskPct) || 1) / 100);
+          const fitScore = (def.tfFit[tf] || 0.8) * 100;
+
+          setups.push({
+            id: `${asset.id}_${tf}_${def.id}`,
+            assetId: asset.id,
+            symbol: asset.symbol,
+            decimals: asset.decimals,
+            isOpen: open,
+            timeframe: tf,
+            priority: def.id,
+            strategy: def.name,
+            pattern: def.pattern,
+            side,
+            entry,
+            sl,
+            tp1,
+            tp2,
+            tp1R,
+            tp2R,
+            riskDist,
+            riskAmount,
+            fitScore
+          });
+        });
+      });
+
+      const prioRank = { P1: 1, P2: 2, P3: 3, P4: 4 };
+      return setups
+        .sort((a, b) => (prioRank[a.priority] - prioRank[b.priority]) || (b.fitScore - a.fitScore))
+        .slice(0, 5);
+    }
+
+    function teardownCharts() {
+      chartRegistry.clear();
+    }
+
+    function drawCanvasChart(canvas, candles, levels = null, hoverIdx = null) {
+      const rect = canvas.getBoundingClientRect();
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const w = Math.max(1, Math.floor(rect.width));
+      const h = Math.max(1, Math.floor(rect.height));
+      if (canvas.width !== w * dpr || canvas.height !== h * dpr) {
+        canvas.width = w * dpr;
+        canvas.height = h * dpr;
+      }
+      const ctx = canvas.getContext("2d");
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.clearRect(0, 0, w, h);
+
+      const slice = candles.slice(-48);
+      let minP = Infinity, maxP = -Infinity;
+      for (const c of slice) {
+        if (c.low < minP) minP = c.low;
+        if (c.high > maxP) maxP = c.high;
+      }
+      if (levels) {
+        for (const v of [levels.entry, levels.sl, levels.tp1, levels.tp2]) {
+          if (typeof v === "number") {
+            if (v < minP) minP = v;
+            if (v > maxP) maxP = v;
+          }
+        }
+      }
+      const pad = (maxP - minP) * 0.1 || 1;
+      minP -= pad;
+      maxP += pad;
+
+      const yFor = (p) => h - ((p - minP) / (maxP - minP)) * (h - 16) - 8;
+      const step = w / slice.length;
+      const bodyW = Math.max(2, step * 0.58);
+
+      slice.forEach((c, i) => {
+        const x = i * step + step * 0.5;
+        const isUp = c.close >= c.open;
+        ctx.strokeStyle = isUp ? "#22c55e" : "#ef4444";
+        ctx.fillStyle = isUp ? "#22c55e" : "#ef4444";
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(x, yFor(c.high));
+        ctx.lineTo(x, yFor(c.low));
+        ctx.stroke();
+
+        const top = yFor(Math.max(c.open, c.close));
+        const bot = yFor(Math.min(c.open, c.close));
+        ctx.fillRect(x - bodyW * 0.5, top, bodyW, Math.max(1.5, bot - top));
+      });
+
+      if (levels) {
+        const lines = [
+          { val: levels.tp2, color: "rgba(34, 197, 94, 0.55)", dash: [4, 4] },
+          { val: levels.tp1, color: "rgba(34, 197, 94, 0.9)", dash: [2, 2] },
+          { val: levels.entry, color: "rgba(56, 189, 248, 0.95)", dash: [] },
+          { val: levels.sl, color: "rgba(239, 68, 68, 0.95)", dash: [5, 3] }
+        ];
+        lines.forEach((ln) => {
+          const y = yFor(ln.val);
+          ctx.save();
+          ctx.strokeStyle = ln.color;
+          ctx.setLineDash(ln.dash);
+          ctx.lineWidth = 1.25;
+          ctx.beginPath();
+          ctx.moveTo(0, y);
+          ctx.lineTo(w, y);
+          ctx.stroke();
+          ctx.restore();
+        });
+      }
+
+      if (hoverIdx !== null && slice[hoverIdx]) {
+        const c = slice[hoverIdx];
+        const x = hoverIdx * step + step * 0.5;
+        ctx.save();
+        ctx.strokeStyle = "rgba(255,255,255,0.22)";
+        ctx.setLineDash([3, 3]);
+        ctx.beginPath();
+        ctx.moveTo(x, 0);
+        ctx.lineTo(x, h);
+        ctx.stroke();
+        ctx.restore();
+      }
+    }
+
+    function bindChart(canvas, asset, levels = null) {
+      chartRegistry.set(canvas, { asset, levels });
+      drawCanvasChart(canvas, asset.candles, levels);
+      canvas.onpointermove = (e) => {
+        const rect = canvas.getBoundingClientRect();
+        const slice = asset.candles.slice(-48);
+        const idx = Math.max(0, Math.min(slice.length - 1, Math.floor(((e.clientX - rect.left) / rect.width) * slice.length)));
+        drawCanvasChart(canvas, asset.candles, levels, idx);
+      };
+      canvas.onpointerleave = () => drawCanvasChart(canvas, asset.candles, levels);
+      canvas.onclick = () => openInspector(asset, levels);
+    }
+
+    function openInspector(asset, levels) {
+      inspectorContext = { asset, levels };
+      document.getElementById("inspectorTitle").textContent = `${asset.symbol} · ${state.settings.timeframe}`;
+      document.getElementById("inspectorSub").textContent = isMarketOpenForAsset(asset) ? "Live Session" : "Market Closed";
+      const modal = document.getElementById("inspectorModal");
+      modal.classList.add("open");
+      modal.setAttribute("aria-hidden", "false");
+      const canvas = document.getElementById("inspectorCanvas");
+      drawCanvasChart(canvas, asset.candles, levels);
+      const readout = document.getElementById("inspectorReadout");
+      if (levels) {
+        readout.innerHTML = `
+          <span class="pill">Entry ${fmtPrice(levels.entry, asset.decimals)}</span>
+          <span class="pill neg">SL ${fmtPrice(levels.sl, asset.decimals)}</span>
+          <span class="pill pos">TP1 ${fmtPrice(levels.tp1, asset.decimals)}</span>
+          <span class="pill pos">TP2 ${fmtPrice(levels.tp2, asset.decimals)}</span>
+        `;
+      } else {
+        readout.innerHTML = `<span class="pill">Last ${fmtPrice(asset.price, asset.decimals)}</span>`;
+      }
+    }
+
+    function renderHeader() {
+      const pills = document.getElementById("headerPills");
+      pills.innerHTML = Object.values(state.markets).map((a) => {
+        const pct = pctFromPrevClose(a);
+        const sign = pct >= 0 ? "+" : "";
+        const cls = pct >= 0 ? "pos" : "neg";
+        return `<span class="pill">${a.id} <span class="${cls}">${sign}${pct.toFixed(2)}%</span></span>`;
+      }).join("");
+    }
+
+    function renderTimeframes() {
+      const group = document.getElementById("tfGroup");
+      group.innerHTML = TIMEFRAMES.map((tf) => (
+        `<button class="${state.settings.timeframe === tf ? "active" : ""}" data-tf="${tf}" type="button">${tf}</button>`
+      )).join("");
+      group.querySelectorAll("button").forEach((btn) => {
+        btn.onclick = () => {
+          state.settings.timeframe = btn.dataset.tf;
+          saveState();
+          render();
+        };
+      });
+    }
+
+    function renderFeed(main) {
+      main.innerHTML = Object.values(state.markets).map((asset) => {
+        const open = isMarketOpenForAsset(asset);
+        const pct = pctFromPrevClose(asset);
+        const sign = pct >= 0 ? "+" : "";
+        const cls = pct >= 0 ? "pos" : "neg";
+        return `
+          <article class="card">
+            <div class="card-top">
+              <div>
+                <div class="symbol">${asset.symbol}</div>
+                <div class="sub">${state.settings.timeframe}</div>
+              </div>
+              <div class="price-block">
+                <div class="price">${fmtPrice(asset.price, asset.decimals)}</div>
+                <span class="badge ${open ? "badge-open" : "badge-closed"}">${open ? `${sign}${pct.toFixed(2)}%` : "CLOSED"}</span>
+              </div>
+            </div>
+            ${open
+              ? `<div class="chart-wrap"><canvas data-feed-chart="${asset.id}"></canvas></div>`
+              : `<div class="closed-box">Market closed for the weekend. Last close held at ${fmtPrice(asset.price, asset.decimals)}.</div>`
+            }
+          </article>
+        `;
+      }).join("");
+
+      main.querySelectorAll("[data-feed-chart]").forEach((canvas) => {
+        const asset = state.markets[canvas.dataset.feedChart];
+        if (asset) bindChart(canvas, asset, null);
+      });
+    }
+
+    function renderEligible(main) {
+      const all = buildSetups();
+      const showClosed = !!state.settings.showClosedInEligible;
+      const actionable = all.filter((s) => s.isOpen);
+      const visible = all.filter((s) => {
+        if (!showClosed && !s.isOpen) return false;
+        if (eligibleFilter !== "ALL" && s.priority !== eligibleFilter) return false;
+        return true;
+      });
+
+      const closedCount = all.filter((s) => !s.isOpen).length;
+
+      let html = `
+        <div class="card">
+          <div class="actions">
+            <div class="filter-row">
+              ${["ALL", "P1", "P2", "P3", "P4"].map((p) => (
+                `<button class="${eligibleFilter === p ? "active" : ""}" data-prio="${p}" type="button">${p}</button>`
+              )).join("")}
+            </div>
+            <button class="${showClosed ? "active" : ""}" id="toggleClosedBtn" type="button">Show Closed (${closedCount})</button>
+          </div>
+          ${actionable.length === 0
+            ? `<div class="notice">No active setups right now. Closed markets are gated out by default.</div>`
+            : `<div class="sub">${actionable.length} active setup(s) · 1.5R–2.5R profile</div>`
+          }
+        </div>
+      `;
+
+      html += visible.map((s) => {
+        const slPct = (Math.abs(s.entry - s.sl) / s.entry * 100).toFixed(2);
+        const tp1Pct = (Math.abs(s.tp1 - s.entry) / s.entry * 100).toFixed(2);
+        const tp2Pct = (Math.abs(s.tp2 - s.entry) / s.entry * 100).toFixed(2);
+        const copyText = `${s.symbol} ${s.side} ${s.timeframe} | E:${fmtPrice(s.entry, s.decimals)} SL:${fmtPrice(s.sl, s.decimals)} TP1:${fmtPrice(s.tp1, s.decimals)} (${s.tp1R.toFixed(1)}R) TP2:${fmtPrice(s.tp2, s.decimals)} (${s.tp2R.toFixed(1)}R)`;
+
+        return `
+          <article class="card">
+            <div class="card-top">
+              <div>
+                <div class="symbol">${s.symbol} · <span class="${s.side === "LONG" ? "pos" : "neg"}">${s.side}</span></div>
+                <div class="sub">${s.strategy} · ${s.pattern}</div>
+              </div>
+              <span class="badge ${s.isOpen ? "badge-prio" : "badge-closed"}">${s.priority} · ${s.isOpen ? s.timeframe : "CLOSED"}</span>
+            </div>
+            <div class="grid-4">
+              <div class="metric"><div class="k">Entry</div><div class="v">${fmtPrice(s.entry, s.decimals)}</div><div class="d">Risk $${s.riskAmount.toFixed(0)}</div></div>
+              <div class="metric"><div class="k">Stop Loss</div><div class="v neg">${fmtPrice(s.sl, s.decimals)}</div><div class="d">-${slPct}%</div></div>
+              <div class="metric"><div class="k">Target 1</div><div class="v pos">${fmtPrice(s.tp1, s.decimals)}</div><div class="d">+${tp1Pct}% · ${s.tp1R.toFixed(1)}R</div></div>
+              <div class="metric"><div class="k">Target 2</div><div class="v pos">${fmtPrice(s.tp2, s.decimals)}</div><div class="d">+${tp2Pct}% · ${s.tp2R.toFixed(1)}R</div></div>
+            </div>
+            <div class="chart-wrap"><canvas data-setup-chart="${s.id}"></canvas></div>
+            <div class="actions">
+              <button data-copy="${encodeURIComponent(copyText)}" ${s.isOpen ? "" : "disabled"} type="button">${s.isOpen ? "Copy MT5" : "Market Closed"}</button>
+              <button data-inspect="${s.assetId}" type="button">Inspect</button>
+            </div>
+          </article>
+        `;
+      }).join("");
+
+      main.innerHTML = html;
+
+      main.querySelectorAll("[data-prio]").forEach((btn) => {
+        btn.onclick = () => {
+          eligibleFilter = btn.dataset.prio;
+          render();
+        };
+      });
+
+      const toggleBtn = document.getElementById("toggleClosedBtn");
+      if (toggleBtn) {
+        toggleBtn.onclick = () => {
+          state.settings.showClosedInEligible = !state.settings.showClosedInEligible;
+          saveState();
+          render();
+        };
+      }
+
+      const setupMap = new Map(visible.map((s) => [s.id, s]));
+      main.querySelectorAll("[data-setup-chart]").forEach((canvas) => {
+        const s = setupMap.get(canvas.dataset.setupChart);
+        const asset = s && state.markets[s.assetId];
+        if (s && asset) {
+          bindChart(canvas, asset, { entry: s.entry, sl: s.sl, tp1: s.tp1, tp2: s.tp2 });
+        }
+      });
+
+      main.querySelectorAll("[data-copy]").forEach((btn) => {
+        btn.onclick = async () => {
+          const text = decodeURIComponent(btn.dataset.copy);
+          try { await navigator.clipboard.writeText(text); } catch (_) {}
+          showToast("Copied MT5 setup");
+        };
+      });
+
+      main.querySelectorAll("[data-inspect]").forEach((btn) => {
+        btn.onclick = () => {
+          const s = visible.find((x) => x.assetId === btn.dataset.inspect);
+          const asset = state.markets[btn.dataset.inspect];
+          if (s && asset) openInspector(asset, { entry: s.entry, sl: s.sl, tp1: s.tp1, tp2: s.tp2 });
+        };
+      });
+    }
+
+    function renderSettings(main) {
+      const s = state.settings;
+      main.innerHTML = `
+        <section class="card">
+          <div class="symbol">Risk & Execution</div>
+          <div class="field">
+            <label for="balInput">Account Balance (USD)</label>
+            <input id="balInput" type="number" min="100" step="100" value="${s.accountBalance}" />
+          </div>
+          <div class="field">
+            <label for="riskInput">Risk per Trade (%)</label>
+            <input id="riskInput" type="number" min="0.1" max="5" step="0.1" value="${s.riskPct}" />
+          </div>
+          <div class="field">
+            <label for="rrInput">Target R:R (1.5–2.5)</label>
+            <input id="rrInput" type="number" min="1.5" max="2.5" step="0.1" value="${s.rrTarget}" />
+          </div>
+          <div class="field">
+            <label for="xauGateSelect">XAU/USD Session Gate</label>
+            <select id="xauGateSelect">
+              <option value="auto" ${state.markets.XAU.forceOpen === null ? "selected" : ""}>Auto (Weekend Closed)</option>
+              <option value="closed" ${state.markets.XAU.forceOpen === false ? "selected" : ""}>Force Closed</option>
+              <option value="open" ${state.markets.XAU.forceOpen === true ? "selected" : ""}>Force Open</option>
+            </select>
+          </div>
+          <div class="actions">
+            <button id="saveSettingsBtn" type="button">Save Settings</button>
+            <button id="resetDataBtn" type="button">Reset Cache</button>
+          </div>
+        </section>
+      `;
+
+      document.getElementById("saveSettingsBtn").onclick = () => {
+        s.accountBalance = Math.max(100, Number(document.getElementById("balInput").value) || 10000);
+        s.riskPct = Math.min(5, Math.max(0.1, Number(document.getElementById("riskInput").value) || 1));
+        s.rrTarget = Math.min(2.5, Math.max(1.5, Number(document.getElementById("rrInput").value) || 1.8));
+        const gateVal = document.getElementById("xauGateSelect").value;
+        state.markets.XAU.forceOpen = gateVal === "auto" ? null : gateVal === "open";
+        saveState();
+        showToast("Settings saved");
+        render();
+      };
+
+      document.getElementById("resetDataBtn").onclick = () => {
+        localStorage.removeItem(STORAGE_KEY);
+        state = loadState();
+        showToast("Cache reset");
+        render();
+      };
+    }
+
+    function render() {
+      teardownCharts();
+      renderHeader();
+      renderTimeframes();
+      document.querySelectorAll(".nav-btn").forEach((b) => {
+        b.classList.toggle("active", b.dataset.tab === state.settings.activeTab);
+      });
+      const main = document.getElementById("mainView");
+      if (state.settings.activeTab === "eligible") renderEligible(main);
+      else if (state.settings.activeTab === "settings") renderSettings(main);
+      else renderFeed(main);
+    }
+
+    document.querySelectorAll(".nav-btn").forEach((btn) => {
+      btn.onclick = () => {
+        state.settings.activeTab = btn.dataset.tab;
+        saveState();
+        render();
+      };
+    });
+
+    document.getElementById("refreshBtn").onclick = () => {
+      Object.values(state.markets).forEach((asset) => {
+        if (!isMarketOpenForAsset(asset)) return;
+        const last = asset.candles[asset.candles.length - 1];
+        const delta = (Math.random() - 0.48) * last.close * 0.0025;
+        const close = Math.max(1, last.close + delta);
+        asset.candles.push({
+          open: last.close,
+          high: Math.max(last.close, close) * 1.001,
+          low: Math.min(last.close, close) * 0.999,
+          close
+        });
+        if (asset.candles.length > 120) asset.candles.shift();
+        asset.price = close;
+      });
+      saveState();
+      showToast("Synced");
+      render();
+    };
+
+    document.getElementById("closeInspector").onclick = () => {
+      const modal = document.getElementById("inspectorModal");
+      modal.classList.remove("open");
+      modal.setAttribute("aria-hidden", "true");
+    };
+
+    window.addEventListener("resize", () => {
+      chartRegistry.forEach((entry, canvas) => {
+        drawCanvasChart(canvas, entry.asset.candles, entry.levels);
+      });
+    });
+
+    render();
+  </script>
+</body>
+</html>
